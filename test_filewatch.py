@@ -44,3 +44,24 @@ class InventoryTests(unittest.TestCase):
         self.base.write_text("[]")
         with self.assertRaises(ValueError):
             run("check", self.root, self.base)
+
+    def test_conflicting_paths_cannot_hide_an_edit(self):
+        before = scan(self.root)["notes.txt"]
+        self.file.write_bytes(b"two")
+        after = scan(self.root)["notes.txt"]
+        # The last value matches the current file. A normal dict loses the first.
+        self.base.write_text(
+            f'{{"notes.txt": "{before}", "notes.txt": "{after}"}}',
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "duplicate path"):
+            run("check", self.root, self.base)
+
+    def test_repeated_path_with_json_escape(self):
+        digest = scan(self.root)["notes.txt"]
+        self.base.write_text(
+            rf'{{"notes.txt": "{digest}", "\u006eotes.txt": "{digest}"}}',
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "duplicate path"):
+            run("check", self.root, self.base)

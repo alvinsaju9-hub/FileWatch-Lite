@@ -22,6 +22,23 @@ CHANGED 'notes.txt'
 
 The text changed but its length stayed the same. Comparing SHA-256 hashes detects that edit. A renamed file appears as a NEW path and a MISSING path.
 
+## Duplicate paths
+
+Each path must appear once in the snapshot. If two entries for `notes.txt` disagree, Python’s default JSON decoder keeps the last one. A matching last entry could hide a change. FileWatch checks the decoded names first and rejects repeats, even when the hashes agree.
+
+Try this in PowerShell after the demo above. It creates a separate example in memory and writes it to a new file beside the demo folder.
+
+```powershell
+$a = "a" * 64
+$b = "b" * 64
+$sample = '{"notes.txt":"' + $a + '","notes.txt":"' + $b + '"}'
+New-Item -Path duplicate.json -ItemType File -Value $sample
+py -3.12 filewatch.py check demo duplicate.json
+$LASTEXITCODE
+```
+
+On a fresh run, expect `Error: 'Invalid snapshot: duplicate path.'` and exit code `2`. Use a trusted backup of the snapshot to check the folder. Saving a new snapshot now would record the current files and lose the comparison with the original state.
+
 ## Limits
 
 - Run manually on a quiet folder you own. This is a point-in-time comparison. Files can change during a scan.
@@ -29,4 +46,8 @@ The text changed but its length stayed the same. Comparing SHA-256 hashes detect
 - The scanner skips symbolic links and directory junctions. It compares regular file contents and paths only. It cannot tell who made an edit or whether it was malicious.
 - Exit codes are 0 for saved or unchanged, 1 for differences and 2 for input or file errors.
 
-Run the six tests with `py -3.12 -m unittest -v`. They use temporary folders.
+## Tests
+
+Run `py -3.12 -m unittest -v` in the repository folder. The eight tests use temporary folders. Two cover repeated paths, including a second spelling that uses a JSON escape. The check compares decoded names exactly. It does not merge case variants or detect a valid hash that someone replaced.
+
+[Try the browser demo](https://alvinsaju9-hub.github.io/#filewatch-demo) to compare sample inventories without installing Python. The demo uses short labels for hashes. The command line app reads and validates real snapshot files.

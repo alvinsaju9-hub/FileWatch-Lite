@@ -35,6 +35,16 @@ def compare(old, new):
             yield "CHANGED", path
 
 
+def _unique_paths(pairs):
+    """Check decoded JSON names before a dict can discard repeated entries."""
+    inventory = {}
+    for path, digest in pairs:
+        if path in inventory:
+            raise ValueError("Invalid snapshot: duplicate path.")
+        inventory[path] = digest
+    return inventory
+
+
 def run(mode, folder, baseline):
     root = folder.resolve(strict=True)
     if not root.is_dir() or baseline.resolve().is_relative_to(root):
@@ -45,7 +55,9 @@ def run(mode, folder, baseline):
             stream.write(data)
         print("Snapshot saved.")
         return 0
-    old = json.loads(baseline.read_text(encoding="utf-8"))
+    old = json.loads(
+        baseline.read_text(encoding="utf-8"), object_pairs_hook=_unique_paths
+    )
     if not isinstance(old, dict) or not all(
         isinstance(v, str) and len(v) == 64 and set(v) <= set("0123456789abcdef")
         for v in old.values()
