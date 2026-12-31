@@ -22,6 +22,16 @@ CHANGED 'notes.txt'
 
 The text changed but its length stayed the same. Comparing SHA-256 hashes detects that edit. A renamed file appears as a NEW path and a MISSING path.
 
+## Show unchanged files
+
+The normal `check` mode prints only differences. Add `--show-unchanged` when you also want every matching path in the report:
+
+```powershell
+py -3.12 filewatch.py check demo snapshot.json --show-unchanged
+```
+
+This prints `UNCHANGED` for matching hashes while keeping the exit code unchanged: `0` means no differences, `1` means at least one difference and `2` means invalid input or a file error. The default report remains compact for existing scripts.
+
 ## Duplicate paths
 
 Each path must appear once in the snapshot. If two entries for `notes.txt` disagree, Python’s default JSON decoder keeps the last one. A matching last entry could hide a change. FileWatch checks the decoded names first and rejects repeats, even when the hashes agree.
@@ -48,6 +58,6 @@ On a fresh run, expect `Error: 'Invalid snapshot: duplicate path.'` and exit cod
 
 ## Tests
 
-Run `py -3.12 -m unittest -v` in the repository folder. The eight tests use temporary folders. Two cover repeated paths, including a second spelling that uses a JSON escape. The check compares decoded names exactly. It does not merge case variants or detect a valid hash that someone replaced.
+Run `py -3.12 -m unittest -v` in the repository folder. The eleven tests use temporary folders. Two cover repeated paths, including a second spelling that uses a JSON escape. The check compares decoded names exactly. It does not merge case variants or detect a valid hash that someone replaced.
 
 [Try the browser demo](https://alvinsaju9-hub.github.io/#filewatch-demo) to compare sample inventories without installing Python. The demo uses short labels for hashes. The command line app reads and validates real snapshot files.

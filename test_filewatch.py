@@ -65,3 +65,27 @@ class InventoryTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "duplicate path"):
             run("check", self.root, self.base)
+
+    
+    def test_compare_can_include_unchanged_without_changing_default(self):
+        old = {"same.txt": "a" * 64}
+        self.assertEqual(list(compare(old, old)), [])
+        self.assertEqual(
+            list(compare(old, old, include_unchanged=True)),
+            [("UNCHANGED", "same.txt")],
+        )
+
+    def test_show_unchanged_does_not_change_exit_status(self):
+        run("save", self.root, self.base)
+        from contextlib import redirect_stdout
+        from io import StringIO
+        output = StringIO()
+        with redirect_stdout(output):
+            status = run("check", self.root, self.base, show_unchanged=True)
+        self.assertEqual(status, 0)
+        self.assertIn("UNCHANGED 'notes.txt'", output.getvalue())
+
+    def test_changed_exit_status_stays_one_with_show_unchanged(self):
+        run("save", self.root, self.base)
+        self.file.write_bytes(b"two")
+        self.assertEqual(run("check", self.root, self.base, show_unchanged=True), 1)

@@ -25,7 +25,8 @@ def scan(root):
     return files
 
 
-def compare(old, new):
+def compare(old, new, include_unchanged=False):
+    """Yield path results, optionally including files whose hash stayed equal."""
     for path in sorted(old.keys() | new.keys()):
         if path not in old:
             yield "NEW", path
@@ -33,6 +34,8 @@ def compare(old, new):
             yield "MISSING", path
         elif old[path] != new[path]:
             yield "CHANGED", path
+        elif include_unchanged:
+            yield "UNCHANGED", path
 
 
 def _unique_paths(pairs):
@@ -45,7 +48,7 @@ def _unique_paths(pairs):
     return inventory
 
 
-def run(mode, folder, baseline):
+def run(mode, folder, baseline, show_unchanged=False):
     root = folder.resolve(strict=True)
     if not root.is_dir() or baseline.resolve().is_relative_to(root):
         raise ValueError("Choose a folder and a baseline outside it.")
@@ -63,12 +66,13 @@ def run(mode, folder, baseline):
         for v in old.values()
     ):
         raise ValueError("Invalid snapshot.")
-    changes = list(compare(old, scan(root)))
-    for label, path in changes:
+    results = list(compare(old, scan(root), include_unchanged=show_unchanged))
+    for label, path in results:
         print(label, ascii(path))
-    if not changes:
+    changed = [item for item in results if item[0] != "UNCHANGED"]
+    if not results:
         print("No changes.")
-    return int(bool(changes))
+    return int(bool(changed))
 
 
 def main():
@@ -76,9 +80,13 @@ def main():
     parser.add_argument("mode", choices=["save", "check"])
     parser.add_argument("folder", type=Path)
     parser.add_argument("baseline", type=Path)
+    parser.add_argument(
+        "--show-unchanged", action="store_true",
+        help="include files whose content hash did not change",
+    )
     args = parser.parse_args()
     try:
-        return run(args.mode, args.folder, args.baseline)
+        return run(args.mode, args.folder, args.baseline, args.show_unchanged)
     except (OSError, ValueError) as error:
         print("Error:", ascii(str(error)), file=sys.stderr)
         return 2
