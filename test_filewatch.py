@@ -89,3 +89,34 @@ class InventoryTests(unittest.TestCase):
         run("save", self.root, self.base)
         self.file.write_bytes(b"two")
         self.assertEqual(run("check", self.root, self.base, show_unchanged=True), 1)
+
+    
+    def test_json_report_is_machine_readable(self):
+        run("save", self.root, self.base)
+        from contextlib import redirect_stdout
+        from io import StringIO
+        import json
+        output = StringIO()
+        with redirect_stdout(output):
+            status = run("check", self.root, self.base,
+                         show_unchanged=True, json_output=True)
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            [{"status": "UNCHANGED", "path": "notes.txt"}],
+        )
+
+    def test_json_report_keeps_changed_exit_status(self):
+        run("save", self.root, self.base)
+        self.file.write_bytes(b"two")
+        from contextlib import redirect_stdout
+        from io import StringIO
+        import json
+        output = StringIO()
+        with redirect_stdout(output):
+            status = run("check", self.root, self.base, json_output=True)
+        self.assertEqual(status, 1)
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            [{"status": "CHANGED", "path": "notes.txt"}],
+        )

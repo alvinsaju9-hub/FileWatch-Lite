@@ -48,7 +48,7 @@ def _unique_paths(pairs):
     return inventory
 
 
-def run(mode, folder, baseline, show_unchanged=False):
+def run(mode, folder, baseline, show_unchanged=False, json_output=False):
     root = folder.resolve(strict=True)
     if not root.is_dir() or baseline.resolve().is_relative_to(root):
         raise ValueError("Choose a folder and a baseline outside it.")
@@ -56,7 +56,10 @@ def run(mode, folder, baseline, show_unchanged=False):
         data = json.dumps(scan(root), sort_keys=True, indent=2)
         with baseline.open("x", encoding="utf-8") as stream:
             stream.write(data)
-        print("Snapshot saved.")
+        if json_output:
+            print(json.dumps({"status": "SAVED"}))
+        else:
+            print("Snapshot saved.")
         return 0
     old = json.loads(
         baseline.read_text(encoding="utf-8"), object_pairs_hook=_unique_paths
@@ -67,11 +70,17 @@ def run(mode, folder, baseline, show_unchanged=False):
     ):
         raise ValueError("Invalid snapshot.")
     results = list(compare(old, scan(root), include_unchanged=show_unchanged))
-    for label, path in results:
-        print(label, ascii(path))
+    if json_output:
+        print(json.dumps(
+            [{"status": label, "path": path} for label, path in results],
+            ensure_ascii=True,
+        ))
+    else:
+        for label, path in results:
+            print(label, ascii(path))
+        if not results:
+            print("No changes.")
     changed = [item for item in results if item[0] != "UNCHANGED"]
-    if not results:
-        print("No changes.")
     return int(bool(changed))
 
 
@@ -84,9 +93,16 @@ def main():
         "--show-unchanged", action="store_true",
         help="include files whose content hash did not change",
     )
+    parser.add_argument(
+        "--json", action="store_true", dest="json_output",
+        help="emit a machine-readable JSON report",
+    )
     args = parser.parse_args()
     try:
-        return run(args.mode, args.folder, args.baseline, args.show_unchanged)
+        return run(
+            args.mode, args.folder, args.baseline,
+            args.show_unchanged, args.json_output,
+        )
     except (OSError, ValueError) as error:
         print("Error:", ascii(str(error)), file=sys.stderr)
         return 2
