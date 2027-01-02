@@ -6,6 +6,9 @@ from pathlib import Path
 import sys
 
 
+MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
+
+
 def scan(root):
     files = {}
 
@@ -48,27 +51,43 @@ def _unique_paths(pairs):
     return inventory
 
 
+def load_snapshot(baseline):
+    """Read a bounded UTF-8 JSON inventory before scanning the folder."""
+    if not baseline.is_file():
+        raise ValueError("Snapshot must be a regular file.")
+    with baseline.open("rb") as stream:
+        raw = stream.read(MAX_SNAPSHOT_BYTES + 1)
+    if len(raw) > MAX_SNAPSHOT_BYTES:
+        raise ValueError("Snapshot exceeds the 8 MiB size limit.")
+    try:
+        old = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_paths)
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
+        raise ValueError("Invalid snapshot: expected a flat UTF-8 JSON object.") from error
+    if not isinstance(old, dict) or not all(
+        isinstance(v, str) and len(v) == 64 and set(v) <= set("0123456789abcdef")
+        for v in old.values()
+    ):
+        raise ValueError("Invalid snapshot.")
+    return old
+
+
 def run(mode, folder, baseline, show_unchanged=False, json_output=False):
     root = folder.resolve(strict=True)
     if not root.is_dir() or baseline.resolve().is_relative_to(root):
         raise ValueError("Choose a folder and a baseline outside it.")
     if mode == "save":
-        data = json.dumps(scan(root), sort_keys=True, indent=2)
-        with baseline.open("x", encoding="utf-8") as stream:
+        data = json.dumps(scan(root), sort_keys=True, indent=2).encode("utf-8")
+        if len(data) > MAX_SNAPSHOT_BYTES:
+            raise ValueError("Snapshot exceeds the 8 MiB size limit; scan a smaller folder.")
+        # Binary output keeps the byte count identical on Windows and Linux.
+        with baseline.open("xb") as stream:
             stream.write(data)
         if json_output:
             print(json.dumps({"status": "SAVED"}))
         else:
             print("Snapshot saved.")
         return 0
-    old = json.loads(
-        baseline.read_text(encoding="utf-8"), object_pairs_hook=_unique_paths
-    )
-    if not isinstance(old, dict) or not all(
-        isinstance(v, str) and len(v) == 64 and set(v) <= set("0123456789abcdef")
-        for v in old.values()
-    ):
-        raise ValueError("Invalid snapshot.")
+    old = load_snapshot(baseline)
     results = list(compare(old, scan(root), include_unchanged=show_unchanged))
     if json_output:
         print(json.dumps(

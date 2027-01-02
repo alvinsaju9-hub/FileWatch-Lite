@@ -1,6 +1,10 @@
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+from unittest.mock import patch
+import filewatch
 from filewatch import compare, run, scan
 
 
@@ -120,3 +124,58 @@ class InventoryTests(unittest.TestCase):
             json.loads(output.getvalue()),
             [{"status": "CHANGED", "path": "notes.txt"}],
         )
+
+    def test_snapshot_at_byte_limit_is_accepted(self):
+        with redirect_stdout(StringIO()):
+            run("save", self.root, self.base)
+            size = len(self.base.read_bytes())
+            with patch.object(filewatch, "MAX_SNAPSHOT_BYTES", size):
+                self.assertEqual(run("check", self.root, self.base), 0)
+
+    def test_oversized_snapshot_rejected_before_scan(self):
+        self.base.write_bytes(b" " * 33)
+        with patch.object(filewatch, "MAX_SNAPSHOT_BYTES", 32):
+            with patch.object(filewatch, "scan") as folder_scan:
+                with self.assertRaisesRegex(ValueError, "size limit"):
+                    run("check", self.root, self.base)
+                folder_scan.assert_not_called()
+
+    def test_oversized_save_does_not_create_snapshot(self):
+        with patch.object(filewatch, "MAX_SNAPSHOT_BYTES", 32):
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                run("save", self.root, self.base)
+        self.assertFalse(self.base.exists())
+
+    def test_save_at_byte_limit_round_trips(self):
+        with redirect_stdout(StringIO()):
+            run("save", self.root, self.base)
+            size = self.base.stat().st_size
+            self.base.unlink()
+            with patch.object(filewatch, "MAX_SNAPSHOT_BYTES", size):
+                self.assertEqual(run("save", self.root, self.base), 0)
+                self.assertEqual(self.base.stat().st_size, size)
+                self.assertEqual(run("check", self.root, self.base), 0)
+
+    def test_directory_snapshot_is_rejected(self):
+        self.base.mkdir()
+        with self.assertRaisesRegex(ValueError, "regular file"):
+            run("check", self.root, self.base)
+
+    def test_invalid_utf8_is_rejected(self):
+        self.base.write_bytes(b"\xff")
+        with self.assertRaisesRegex(ValueError, "UTF-8 JSON object"):
+            run("check", self.root, self.base)
+
+    def test_deeply_nested_json_fails_with_cli_exit_two(self):
+        import sys
+        depth = sys.getrecursionlimit() + 100
+        self.base.write_text("[" * depth + "0" + "]" * depth, encoding="utf-8")
+        errors = StringIO()
+        output = StringIO()
+        with patch.object(sys, "argv", ["filewatch.py", "check", str(self.root),
+                                       str(self.base), "--json"]):
+            with redirect_stderr(errors), redirect_stdout(output):
+                self.assertEqual(filewatch.main(), 2)
+        self.assertIn("Invalid snapshot", errors.getvalue())
+        self.assertNotIn("Traceback", errors.getvalue())
+        self.assertEqual(output.getvalue(), "")
